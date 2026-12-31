@@ -1,192 +1,140 @@
-// The broadcast HUD: top banner, score bug with end / hammer / stones left, shot-call
-// hotbar, weight and spin meters, the AI skip's NEXT / THEN intent, and the footer strip
-// whose counts are computed from the data tables.
-import { SKIPS } from './data-skips.js';
-import { RINKS } from './data-rinks.js';
-import { SHOT_CALLS, MATCH } from './data-shots.js';
-import { label, roundRect, TEAM_COLOURS } from './render-sheet.js';
-import { stonesLeft, teamToThrow, YOU, SKIP } from './match.js';
-import { isMuted } from './audio.js';
+// render-hud.js — compact strips only, never covering the bend or the house:
+// top scoreboard (end, score, hammer badge, stones left), bottom shot-call
+// hotbar with weight/spin/sweep meters and the content-count footer.
+window.BEND = window.BEND || {};
 
-export function contentCounts() {
-  return {
-    ends: MATCH.ends, stonesPerEnd: MATCH.stonesPerTeam * 2,
-    skips: SKIPS.length, rinks: RINKS.length, calls: SHOT_CALLS.length,
-  };
-}
-
-export function drawBanner(ctx, rink) {
-  ctx.save();
-  const g = ctx.createLinearGradient(0, 0, 1600, 0);
-  g.addColorStop(0, '#0a1626'); g.addColorStop(0.5, rink.deep); g.addColorStop(1, '#0a1626');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 1600, 72);
-  ctx.fillStyle = rink.accent; ctx.fillRect(0, 72, 1600, 5);
-  label(ctx, 'BEND THE SHEET', 28, 37, 44, '#ffffff', 'left', 900);
-  label(ctx, '— RIDE THE BEND OR HIT THE BOARDS', 432, 40, 27, rink.accent, 'left', 800);
-  label(ctx, `${rink.name} · ${rink.city}`, 1572, 27, 21, '#dceef7', 'right', 800);
-  label(ctx, `ice ${rink.ice.toFixed(2)} · curl ${rink.curl.toFixed(2)} · bank ${rink.bank.toFixed(2)}`,
-    1572, 54, 16, 'rgba(220,238,247,0.75)', 'right', 700);
+BEND.drawHammerIcon = function (ctx, x, y, scale, color) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(-0.6); ctx.scale(scale, scale);
+  ctx.fillStyle = color;
+  ctx.fillRect(-3, -2, 6, 26);
+  BEND.roundRect(ctx, -13, -14, 26, 13, 3); ctx.fill();
   ctx.restore();
-}
-
-export function drawFooter(ctx, rink) {
-  const c = contentCounts();
-  ctx.save();
-  ctx.fillStyle = '#0a1626'; ctx.fillRect(0, 952, 1600, 48);
-  ctx.fillStyle = rink.accent; ctx.fillRect(0, 952, 1600, 4);
-  label(ctx, `${c.ends} ENDS · ${c.stonesPerEnd} STONES/END · ${c.skips} SKIPS · ${c.rinks} RINKS · ${c.calls} SHOT CALLS`,
-    800, 977, 24, '#ffffff', 'center', 900);
-  label(ctx, isMuted() ? 'M sound off' : 'M sound · H help · P pause', 1572, 977, 16, 'rgba(220,238,247,0.7)', 'right', 700);
-  ctx.restore();
-}
-
-// Big score bug in the empty quadrant under the arm.
-export function drawScorePanel(ctx, m) {
-  const x = 566, y = 586, w = 976, h = 344;
-  panel(ctx, x, y, w, h, m.rink);
-  const endLabel = m.end > MATCH.ends ? 'EXTRA END' : `END ${m.end}/${MATCH.ends}`;
-  label(ctx, endLabel, x + 30, y + 44, 40, '#ffffff', 'left', 900);
-  label(ctx, m.phase === 'sliding' ? 'STONE AWAY — SWEEP!' :
-    teamToThrow(m) === YOU ? 'YOUR STONE' : `${m.skip.name.split(' ')[0].toUpperCase()} TO THROW`,
-    x + w - 30, y + 44, 25, m.rink.accent, 'right', 900);
-  // Hammer badge: who throws last.
-  const hammerTeam = m.hammer;
-  ctx.save();
-  roundRect(ctx, x + 30, y + 74, 296, 48, 12);
-  ctx.fillStyle = TEAM_COLOURS[hammerTeam].stone; ctx.fill();
-  label(ctx, `⚒ HAMMER: ${hammerTeam === YOU ? 'YOU' : m.skip.name.split(' ')[0].toUpperCase()}`,
-    x + 178, y + 99, 25, hammerTeam === YOU ? '#ffffff' : '#3a2a00', 'center', 900);
-  ctx.restore();
-  // Score line.
-  label(ctx, 'YOU', x + 130, y + 150, 29, TEAM_COLOURS[YOU].light, 'center', 900);
-  label(ctx, String(m.score[YOU]), x + 130, y + 206, 80, '#ffffff', 'center', 900);
-  label(ctx, '—', x + 268, y + 206, 56, 'rgba(255,255,255,0.6)', 'center', 900);
-  label(ctx, String(m.score[SKIP]), x + 406, y + 206, 80, '#ffffff', 'center', 900);
-  label(ctx, m.skip.name.toUpperCase(), x + 406, y + 150, 23, TEAM_COLOURS[SKIP].light, 'center', 900);
-  drawStonePips(ctx, m, YOU, x + 58, y + 258);
-  drawStonePips(ctx, m, SKIP, x + 334, y + 258);
-  label(ctx, 'stones left', x + 268, y + 280, 15, 'rgba(220,238,247,0.65)', 'center', 700);
-  label(ctx, 'red = you · yellow = skip · dashed = carve line', x + 30, y + 306, 15.5,
-    'rgba(220,238,247,0.7)', 'left', 700);
-  // Traditional end-by-end scoreboard.
-  drawEndScoreboard(ctx, m, x + 540, y + 92);
-  // AI intent: NEXT / THEN.
-  const ix = x + 540, iy = y + 216;
-  label(ctx, `${m.skip.name} (${m.skip.town}) is planning:`, ix, iy, 17, 'rgba(220,238,247,0.85)', 'left', 700);
-  label(ctx, `NEXT: ${m.intent.next}`, ix, iy + 34, 23, TEAM_COLOURS[SKIP].light, 'left', 900);
-  label(ctx, `THEN: ${m.intent.then}`, ix, iy + 66, 23, 'rgba(255,255,255,0.85)', 'left', 900);
-  if (m.message) label(ctx, m.message, x + w - 30, y + h - 22, 19, m.rink.accent, 'right', 800);
-}
-
-function drawStonePips(ctx, m, team, x, y) {
-  const left = stonesLeft(m, team);
-  for (let i = 0; i < MATCH.stonesPerTeam; i++) {
-    ctx.beginPath(); ctx.arc(x + i * 21, y, 8.5, 0, 7);
-    ctx.fillStyle = i < left ? TEAM_COLOURS[team].stone : 'rgba(255,255,255,0.14)';
+};
+BEND.stoneDots = function (ctx, x, y, teamKey, left) {
+  for (var i = 0; i < BEND.STONES_PER_END; i++) {
+    ctx.beginPath(); ctx.arc(x + i * 21, y, 8, 0, 6.29);
+    ctx.fillStyle = i < left ? BEND.TEAM[teamKey].main : 'rgba(255,255,255,0.16)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1.4; ctx.stroke();
   }
-}
+};
 
-export function drawEndScoreboard(ctx, m, x, y) {
-  const ends = Math.max(MATCH.ends, m.end);
-  const cw = 38;
-  label(ctx, 'END', x, y - 16, 14, 'rgba(220,238,247,0.7)', 'left', 800);
-  for (let e = 1; e <= ends; e++) {
-    const cx = x + 52 + (e - 1) * cw;
-    ctx.save();
-    roundRect(ctx, cx - 16, y - 30, 32, 86, 6);
-    ctx.fillStyle = e === m.end ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.05)';
-    ctx.fill(); ctx.restore();
-    label(ctx, String(e), cx, y - 16, 15, '#ffffff', 'center', 800);
-    const rec = m.endScores.find(r => r.end === e);
-    label(ctx, rec && rec.team === YOU ? String(rec.points) : '·', cx, y + 14, 20, TEAM_COLOURS[YOU].light, 'center', 900);
-    label(ctx, rec && rec.team === SKIP ? String(rec.points) : '·', cx, y + 42, 20, TEAM_COLOURS[SKIP].light, 'center', 900);
+BEND.drawTopBar = function (ctx, G) {
+  var m = G.match;
+  ctx.save();
+  ctx.fillStyle = 'rgba(6,12,32,0.94)'; ctx.fillRect(0, 0, 1280, 58);
+  ctx.fillStyle = '#2f7fe0'; ctx.fillRect(0, 58, 1280, 3);
+  ctx.textBaseline = 'middle';
+  // End plate.
+  ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left';
+  ctx.font = '900 30px system-ui, sans-serif';
+  ctx.fillText(BEND.endLabel(m), 22, 30);
+  // Score: YOU 5 — 4 skip name, team colour chips.
+  ctx.fillStyle = BEND.TEAM.you.main;
+  BEND.roundRect(ctx, 218, 13, 34, 32, 7); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = '900 34px system-ui, sans-serif';
+  ctx.fillText('YOU ' + m.score.you, 262, 31);
+  ctx.fillStyle = '#9fc4ee'; ctx.font = '900 30px system-ui, sans-serif';
+  ctx.fillText('—', 408, 30);
+  ctx.fillStyle = '#fff';
+  ctx.fillText(m.score.ai + ' ' + G.skip.name.toUpperCase(), 448, 31);
+  ctx.fillStyle = BEND.TEAM.ai.main;
+  var nameW = ctx.measureText(m.score.ai + ' ' + G.skip.name.toUpperCase()).width;
+  BEND.roundRect(ctx, 458 + nameW, 13, 34, 32, 7); ctx.fill();
+  // Hammer badge: big, gold, impossible to miss.
+  var hx = 700;
+  ctx.fillStyle = m.hammer === 'you' ? '#ffb400' : '#ffd94d';
+  BEND.roundRect(ctx, hx, 8, 220, 42, 10); ctx.fill();
+  BEND.drawHammerIcon(ctx, hx + 26, 30, 0.95, '#4a2c00');
+  ctx.fillStyle = '#4a2c00'; ctx.font = '900 20px system-ui, sans-serif';
+  ctx.fillText('HAMMER: ' + (m.hammer === 'you' ? 'YOU' : G.skip.name.split(' ')[0].toUpperCase()), hx + 46, 31);
+  // Stones left, both teams.
+  BEND.stoneDots(ctx, 932, 18, 'you', BEND.STONES_PER_END - m.thrown.you);
+  BEND.stoneDots(ctx, 932, 42, 'ai', BEND.STONES_PER_END - m.thrown.ai);
+  ctx.fillStyle = '#9fc4ee'; ctx.font = '800 14px system-ui, sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('STONES LEFT', 1112, 30);
+  ctx.restore();
+};
+
+// The skip's announced plan, in the notch where it covers nothing.
+BEND.drawPlanPill = function (ctx, G) {
+  if (!G.plan) return;
+  ctx.save();
+  ctx.fillStyle = 'rgba(6,12,32,0.88)';
+  BEND.roundRect(ctx, 452, 546, 470, 62, 14); ctx.fill();
+  ctx.strokeStyle = BEND.TEAM.ai.main; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = BEND.TEAM.ai.main; ctx.font = '900 19px system-ui, sans-serif';
+  ctx.fillText(G.skip.name.split(' ')[0].toUpperCase() + ' NEXT: ' + G.plan.next, 470, 566);
+  ctx.fillStyle = '#dceaff'; ctx.font = '700 17px system-ui, sans-serif';
+  ctx.fillText('THEN: ' + G.plan.then, 470, 592);
+  ctx.restore();
+};
+
+BEND.meter = function (ctx, x, y, w, label, frac, color, centre) {
+  ctx.save();
+  ctx.fillStyle = '#9fc4ee'; ctx.font = '800 13px system-ui, sans-serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, x, y - 11);
+  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  BEND.roundRect(ctx, x, y, w, 13, 6); ctx.fill();
+  ctx.fillStyle = color;
+  if (centre) {
+    var mid = x + w / 2, v = Math.max(-1, Math.min(1, frac));
+    BEND.roundRect(ctx, Math.min(mid, mid + v * w / 2), y, Math.abs(v) * w / 2, 13, 6); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillRect(mid - 1, y - 2, 2, 17);
+  } else {
+    BEND.roundRect(ctx, x, y, w * Math.max(0, Math.min(1, frac)), 13, 6); ctx.fill();
   }
-  label(ctx, 'YOU', x, y + 14, 14, TEAM_COLOURS[YOU].light, 'left', 800);
-  label(ctx, 'SKIP', x, y + 42, 14, TEAM_COLOURS[SKIP].light, 'left', 800);
-}
+  ctx.restore();
+};
 
-// Shot-call hotbar + weight/spin meters, docked over the delivery lane's left boards.
-export function drawShotControls(ctx, m) {
-  const x = 566, y = 586; // panel origin, controls sit below score panel in demo? no: left rail
-  void x; void y;
-  const rx = 24, ry = 150;
-  panel(ctx, rx, ry, 164, 470, m.rink);
-  label(ctx, 'SHOT CALL', rx + 82, ry + 28, 19, '#ffffff', 'center', 900);
-  SHOT_CALLS.forEach((call, i) => {
-    const cy = ry + 58 + i * 52;
-    const active = m.callId === call.id;
-    ctx.save();
-    roundRect(ctx, rx + 12, cy, 140, 44, 9);
-    ctx.fillStyle = active ? m.rink.accent : 'rgba(255,255,255,0.08)';
-    ctx.fill();
-    if (active) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5; ctx.stroke(); }
-    label(ctx, `${call.key} ${call.name}`, rx + 82, cy + 22, 18, active ? '#101820' : '#ffffff', 'center', 900);
-    ctx.restore();
+BEND.drawBottomBar = function (ctx, G) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(6,12,32,0.95)'; ctx.fillRect(0, 714, 1280, 86);
+  ctx.fillStyle = '#2f7fe0'; ctx.fillRect(0, 714, 1280, 3);
+  // 8 shot-call cards; the called shot is lit.
+  BEND.uiRects = BEND.uiRects || [];
+  BEND.SHOTS.forEach(function (shot, i) {
+    var x = 16 + i * 96, y = 724, w = 90, h = 48;
+    var active = G.shotIdx === i;
+    ctx.fillStyle = active ? '#e8262d' : 'rgba(255,255,255,0.09)';
+    BEND.roundRect(ctx, x, y, w, h, 9); ctx.fill();
+    if (active) { ctx.strokeStyle = '#ffd94d'; ctx.lineWidth = 3; ctx.stroke(); }
+    ctx.fillStyle = active ? '#fff' : '#cfe4ff';
+    ctx.font = '900 15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(shot.name, x + w / 2, y + 17);
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillStyle = active ? '#ffe1de' : '#7fa6d8';
+    ctx.fillText('key ' + shot.key, x + w / 2, y + 36);
+    BEND.uiRects.push({ id: 'shot' + i, x: x, y: y, w: w, h: h });
   });
-  const call = SHOT_CALLS.find(c => c.id === m.callId);
-  wrapLabel(ctx, call.blurb, rx + 82, ry + 392, 146, 14, 'rgba(220,238,247,0.85)');
-  // Weight + spin meters under the rail.
-  drawMeter(ctx, 24, 648, 164, 'WEIGHT', m.weight / 100, `${Math.round(m.weight)}`, weightWord(m.weight), m.rink);
-  drawSpinMeter(ctx, 24, 742, 164, m.spin, m.rink);
-  label(ctx, 'mouse aim · W/S wt', 106, 856, 14.5, 'rgba(220,238,247,0.75)', 'center', 700);
-  label(ctx, 'A/D spin · SPACE throw', 106, 880, 13.5, 'rgba(220,238,247,0.75)', 'center', 700);
-  label(ctx, 'hold SPACE to sweep', 106, 904, 14.5, m.rink.accent, 'center', 800);
-}
-function weightWord(w) {
-  if (w < 47) return 'guard weight';
-  if (w < 50) return 'soft draw';
-  if (w < 57) return 'draw weight';
-  if (w < 66) return 'firm / raise';
-  if (w < 82) return 'takeout weight';
-  return 'wrecking ball';
-}
-function drawMeter(ctx, x, y, w, title, frac, value, word, rink) {
-  panel(ctx, x, y, w, 82, rink);
-  label(ctx, title, x + 14, y + 22, 16, '#ffffff', 'left', 900);
-  label(ctx, value, x + w - 14, y + 22, 20, rink.accent, 'right', 900);
-  ctx.save();
-  roundRect(ctx, x + 14, y + 38, w - 28, 16, 8);
-  ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fill();
-  roundRect(ctx, x + 14, y + 38, Math.max(16, (w - 28) * Math.min(1, frac)), 16, 8);
-  const g = ctx.createLinearGradient(x, 0, x + w, 0);
-  g.addColorStop(0, '#37c978'); g.addColorStop(0.65, '#ffc21c'); g.addColorStop(1, '#e33f4e');
-  ctx.fillStyle = g; ctx.fill();
+  // Weight / spin / sweep meters.
+  BEND.meter(ctx, 800, 736, 150, 'WEIGHT  W/S', G.weight, '#37c8ff', false);
+  BEND.meter(ctx, 800, 766, 150, 'SPIN  A/D', G.spin, '#ff9d2e', true);
+  BEND.meter(ctx, 972, 736, 130, 'SWEEP  HOLD SPACE', G.sweepPower, '#3ee08a', false);
+  ctx.fillStyle = G.mode === 'slide' && G.sweepPower > 0.25 ? '#3ee08a' : '#7fa6d8';
+  ctx.font = '900 17px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(G.mode === 'slide' ? (G.sweepPower > 0.25 ? 'SWEEPING!' : 'HOLD SPACE = SWEEP') : 'SPACE = THROW', 972, 772);
+  // Content-count footer: every number is true in the shipped tables.
+  ctx.fillStyle = '#8fb6e8'; ctx.font = '800 14.5px system-ui, sans-serif';
+  ctx.fillText(BEND.TOTAL_ENDS + ' ENDS · ' + BEND.SKIPS.length + ' AI SKIPS · ' +
+    BEND.RINKS.length + ' RINKS · ' + BEND.SHOTS.length + ' SHOT CALLS', 16, 788);
+  ctx.textAlign = 'right';
+  ctx.fillText('H help · P pause · M ' + (BEND.Audio.muted ? 'unmute' : 'mute'), 1264, 788);
   ctx.restore();
-  label(ctx, word, x + w / 2, y + 68, 14.5, 'rgba(220,238,247,0.85)', 'center', 700);
-}
-function drawSpinMeter(ctx, x, y, w, spin, rink) {
-  panel(ctx, x, y, w, 82, rink);
-  label(ctx, 'SPIN / CURL', x + 14, y + 22, 16, '#ffffff', 'left', 900);
-  label(ctx, spin > 0 ? `+${spin}` : String(spin), x + w - 14, y + 22, 20, rink.accent, 'right', 900);
-  for (let i = -3; i <= 3; i++) {
-    const cx = x + w / 2 + i * 19;
-    ctx.beginPath(); ctx.arc(cx, y + 46, i === spin ? 9 : 6, 0, 7);
-    ctx.fillStyle = i === spin ? rink.accent : 'rgba(255,255,255,0.22)';
-    ctx.fill();
-  }
-  label(ctx, spin === 1 ? 'rides the bend' : spin >= 2 ? 'dives inside — roll!' : spin <= -1 ? 'into the boards!' : 'wide line',
-    x + w / 2, y + 70, 14.5, spin <= -1 ? '#ff8a94' : 'rgba(220,238,247,0.85)', 'center', 800);
-}
+};
 
-export function panel(ctx, x, y, w, h, rink) {
+// Centre banner for end results and calls; sits above the house, not on it.
+BEND.drawBanner = function (ctx, G) {
+  if (!G.banner) return;
   ctx.save();
-  roundRect(ctx, x, y, w, h, 16);
-  ctx.fillStyle = 'rgba(7,17,30,0.88)'; ctx.fill();
-  ctx.strokeStyle = rink.accent; ctx.globalAlpha = 0.55; ctx.lineWidth = 2; ctx.stroke();
+  ctx.font = '900 40px system-ui, sans-serif';
+  var w = ctx.measureText(G.banner).width + 64;
+  ctx.fillStyle = 'rgba(6,12,32,0.90)';
+  BEND.roundRect(ctx, 640 - w / 2, 74, w, 62, 14); ctx.fill();
+  ctx.strokeStyle = G.bannerColor || '#ffd94d'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(G.banner, 640, 106);
   ctx.restore();
-}
-export function wrapLabel(ctx, text, x, y, maxW, size, colour) {
-  ctx.save();
-  ctx.font = `700 ${size}px "Trebuchet MS", Verdana, sans-serif`;
-  const words = text.split(' ');
-  const lines = []; let line = '';
-  for (const word of words) {
-    if (ctx.measureText(`${line} ${word}`).width > maxW && line) { lines.push(line); line = word; }
-    else line = line ? `${line} ${word}` : word;
-  }
-  if (line) lines.push(line);
-  ctx.restore();
-  lines.forEach((l, i) => label(ctx, l, x, y + i * (size + 5), size, colour, 'center', 700));
-}
+};

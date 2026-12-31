@@ -1,17 +1,23 @@
-// The 12 rinks. `ice` scales friction (below 1 = faster, keener ice), `curl` scales how
-// hard spin bends the stone, `bank` scales the cambered bend's carve, `board` is how lively
-// the boards are, and the colours dress the sheet.
-export const RINKS = [
-  { name: 'Cornerstone Arena', city: 'Calgary', ice: 0.94, curl: 1.05, bank: 1.0, board: 0.55, iceTint: '#dceef7', deep: '#123a52', accent: '#e33f4e', note: 'The original bent sheet. Honest ice, honest boards.' },
-  { name: 'Aurora Bend', city: 'Tromsø', ice: 0.9, curl: 1.18, bank: 1.06, board: 0.48, iceTint: '#d8f3ee', deep: '#0d2f3d', accent: '#2ee6a8', note: 'Northern lights overhead, extra curl underfoot.' },
-  { name: 'The Elbow Room', city: 'Winnipeg', ice: 1.04, curl: 0.92, bank: 0.96, board: 0.62, iceTint: '#e8eef2', deep: '#26313d', accent: '#ffb02e', note: 'Slow, heavy ice. Weight is everything here.' },
-  { name: 'Kink & Granite', city: 'Perth', ice: 0.97, curl: 1.0, bank: 1.1, board: 0.5, iceTint: '#e2ecf5', deep: '#1b2c4a', accent: '#7c5cff', note: 'A steep bank that rewards brave spin.' },
-  { name: 'Fjordlight Hall', city: 'Trondheim', ice: 0.92, curl: 1.1, bank: 1.02, board: 0.52, iceTint: '#d9f0f7', deep: '#10394f', accent: '#38b6ff', note: 'Keen and glassy; draws run forever.' },
-  { name: 'The Switchback', city: 'Annecy', ice: 0.99, curl: 1.22, bank: 0.94, board: 0.58, iceTint: '#e6eef7', deep: '#2a2140', accent: '#ff6b9d', note: 'Wild curl, shy bank. Aim further out than feels right.' },
-  { name: 'Granite Corner', city: 'Inverness', ice: 1.08, curl: 0.88, bank: 0.98, board: 0.7, iceTint: '#e9ecec', deep: '#2e2a24', accent: '#d98a3d', note: 'Old stones, springy boards, no freebies.' },
-  { name: 'Midnight Sheet', city: 'Kitami', ice: 0.88, curl: 1.08, bank: 1.04, board: 0.45, iceTint: '#d5e8f8', deep: '#0a1f3d', accent: '#4d7cff', note: 'The fastest ice on the tour. Feather the weight.' },
-  { name: 'The Hairpin', city: 'Bern', ice: 0.96, curl: 1.14, bank: 1.14, board: 0.5, iceTint: '#e0f0ea', deep: '#12332c', accent: '#ffd23d', note: 'The bank grabs hard; under-spin and you are in the boards.' },
-  { name: 'Harbour Bend', city: 'St. John\'s', ice: 1.02, curl: 0.96, bank: 0.92, board: 0.66, iceTint: '#e4edf0', deep: '#23343a', accent: '#ff7a45', note: 'Sea air, soft bank, boards with opinions.' },
-  { name: 'Vistula Iceworks', city: 'Warsaw', ice: 0.95, curl: 1.02, bank: 1.08, board: 0.54, iceTint: '#ddebf5', deep: '#33203a', accent: '#e33f8e', note: 'A converted factory with a vicious corner.' },
-  { name: 'The Last Turn', city: 'Duluth', ice: 1.0, curl: 1.0, bank: 1.0, board: 0.6, iceTint: '#e3edf4', deep: '#1d2b33', accent: '#37c978', note: 'Championship ice. Everything is exactly as advertised.' },
+// data-rinks.js — the 16 rinks. Each rink changes the ice under the same L sheet:
+// ice = friction multiplier, curl = how hard spin bends the stone,
+// bank = strength of the cambered 90-degree corner, bounce = board restitution.
+window.BEND = window.BEND || {};
+BEND.RINKS = [
+  { name: 'Camberdome',        city: 'Lillehammer', ice: 1.00, curl: 1.00, bank: 1.00, bounce: 0.55, hue: 205 },
+  { name: 'Aurora Ice Hall',   city: 'Tromso',      ice: 0.92, curl: 1.12, bank: 1.05, bounce: 0.60, hue: 160 },
+  { name: 'Fjordbend Arena',   city: 'Bergen',      ice: 0.97, curl: 1.06, bank: 0.95, bounce: 0.52, hue: 195 },
+  { name: 'Granite Corner',    city: 'Aberdeen',    ice: 1.06, curl: 0.90, bank: 1.10, bounce: 0.48, hue: 220 },
+  { name: 'Prairie Elbow',     city: 'Winnipeg',    ice: 1.10, curl: 0.84, bank: 0.92, bounce: 0.66, hue: 35 },
+  { name: 'Alpine Hairpin',    city: 'Innsbruck',   ice: 0.95, curl: 1.08, bank: 1.14, bounce: 0.58, hue: 185 },
+  { name: 'Sakura Bend',       city: 'Sapporo',     ice: 0.90, curl: 1.18, bank: 1.02, bounce: 0.50, hue: 330 },
+  { name: 'Baltic Bank',       city: 'Gdansk',      ice: 1.03, curl: 0.96, bank: 0.98, bounce: 0.62, hue: 210 },
+  { name: 'Midnight Sheet',    city: 'Rovaniemi',   ice: 0.88, curl: 1.22, bank: 1.08, bounce: 0.46, hue: 255 },
+  { name: 'Volcano Curl Club', city: 'Reykjavik',   ice: 1.08, curl: 0.88, bank: 0.90, bounce: 0.70, hue: 12 },
+  { name: 'Old Town Elbow',    city: 'Torun',       ice: 1.01, curl: 0.99, bank: 1.04, bounce: 0.54, hue: 42 },
+  { name: 'Glacier Turn',      city: 'Zermatt',     ice: 0.94, curl: 1.10, bank: 1.16, bounce: 0.57, hue: 175 },
+  { name: 'Harbour Hook',      city: 'Halifax',     ice: 1.05, curl: 0.93, bank: 0.94, bounce: 0.64, hue: 200 },
+  { name: 'Steppe Swerve',     city: 'Almaty',      ice: 1.12, curl: 0.80, bank: 0.88, bounce: 0.72, hue: 28 },
+  { name: 'Neon Ninety',       city: 'Seoul',       ice: 0.91, curl: 1.15, bank: 1.06, bounce: 0.59, hue: 285 },
+  { name: 'Champions Corner',  city: 'Karlstad',    ice: 0.98, curl: 1.04, bank: 1.12, bounce: 0.53, hue: 215 },
 ];
+BEND.rinkCount = function () { return BEND.RINKS.length; };

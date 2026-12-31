@@ -1,56 +1,60 @@
-# Bend the Sheet — curling on an L-shaped sheet: ride the bend or hit the boards (10 ends · 16 stones/end · 18 skips · 12 rinks · 6 shot calls)
+# Bend the Sheet — curling around a 90° bend
 
-![make.fun competition](https://make.fun/badge/best-curling-game-20261228-2125.svg)
-![rank](https://make.fun/badge/best-curling-game-20261228-2125/sholaah/bend-the-sheet-curling/rank.svg)
-![reward](https://make.fun/badge/best-curling-game-20261228-2125/sholaah/bend-the-sheet-curling/reward.svg)
+[![make.fun competition](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/bounty/best-curling-game-20261228-2125)
+[![rank](https://make.fun/badge/best-curling-game-20261228-2125/sholaah/bend-the-sheet-curling/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125)
+[![reward](https://make.fun/badge/best-curling-game-20261228-2125/sholaah/bend-the-sheet-curling/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125)
 
-Entered in [best-curling-game-20261228-2125 on make.fun](https://make.fun/c/best-curling-game-20261228-2125).
+**The house is around the corner.** Deliver up the lane, ride the cambered
+90-degree bend like a bobsled corner, and curl into a giant house you cannot
+see from the hack. Spin carves the bend, sweeping bends the line and stretches
+the slide, and the boards punish every greedy weight.
 
-The ice sheet bends 90 degrees. You deliver from the hack at the bottom of a vertical
-lane, the lane turns a banked corner, and the house sits around the bend. Every stone
-must ride the bend: spin carves the cambered corner, sweeping stretches the slide and
-bends the line, and the boards are waiting for anyone who gets either wrong.
+A complete curling match: **10 ends · 24 named AI skips · 16 rinks · 8 shot
+calls** — every count is real in the shipped tables. Eight stones a team per
+end, alternating, hammer to the team that did not score, blank ends keep the
+hammer, only the closest team scores, hog-line and back-line removals, and an
+extra end if it is tied after ten. The opposing skip announces its NEXT/THEN
+plan and searches simulated deliveries with the real physics before throwing;
+each of the 24 skips has a hometown, a personality (aggression / draw /
+takeout / sweep) and a line they say at the hack. Each of the 16 rinks changes
+ice friction, curl, bank strength and board bounce.
+
+Entered in make.fun's best curling game bounty:
+https://make.fun/bounty/best-curling-game-20261228-2125
 
 ## How to play
 
-- **Pick your opponent and rink** on the title screen (arrow keys, ENTER to start):
-  18 named AI skips with different aggression, draw weight, takeout accuracy and
-  sweeping discipline, across 12 rinks that vary ice speed, curl, bank carve and
-  board bounce.
-- **Shot calls (keys 1–6):** Draw, Guard, Takeout, Hit+Roll, Freeze, Raise. Picking
-  one retargets the simulated guide line and suggests weight/spin; override freely.
-- **Aim** with the mouse, **weight** with W/S (draw ≈ 52, guard ≈ 44, takeout ≈ 74),
-  **spin** with A/D (−3…+3; +1 rides the bend, 0 runs wide, +2/+3 dive inside and
-  roll, −1 finds the boards).
-- **Throw** with SPACE or click, then **hold SPACE / mouse (or wiggle) to sweep** —
-  sweeping visibly bends the line and extends the slide, brush trail and all.
-- **Real curling rules:** 10 ends, 8 stones per team per end alternating, hammer
-  (last stone) to the team that did not score, blank end keeps the hammer, only the
-  closest team scores, hog-line and back-line removals, extra end if tied.
-- The AI skip announces its plan — **NEXT / THEN** — and searches real simulated
-  deliveries to execute it. H help, P pause, M mute (synthesized WebAudio: granite
-  rumble, takeout clack, brush noise, crowd murmur).
+- **Mouse** — aim line (the dashed carve shows the simulated delivery)
+- **W / S** — weight · **A / D** — spin
+- **SPACE** — throw, then **hold SPACE + wiggle the mouse** to sweep hard
+- **1–8 or click** — shot call: Draw, Guard, Takeout, Hit + Roll, Freeze,
+  Raise, Peel, Wick In
+- **H** help · **P** pause · **M** mute
+
+Pick your opponent skip and rink on the title screen, then start the match.
+All sound is synthesized with WebAudio — granite rumble, stone clack, board
+thud, brush swish, crowd swell. No audio files, no network, no build step.
 
 ## Run it
 
-Static files, no build step, no network: serve `game/` with any static server, or
-`node serve.ts` and open http://localhost:8080. Demo states for screenshots:
-`?demo=cover`, `?demo=aim`, `?demo=sweep`, `?demo=score`.
+```sh
+node serve.ts            # serves game/ on http://localhost:8080
+```
 
-`node main.ts` (with `MAKEFUN_OUTPUT_DIR` set locally) copies `game/` and
-`screenshots/` to the output and writes the make.fun dossier.
+Or open `game/index.html` through any static file server in desktop Chrome.
+
+Screenshot states (real renders of the game code): `?demo=cover`, `?demo=aim`,
+`?demo=sweep`, `?demo=score` — see `shots.json`.
 
 ## Layout
 
-- `game/src/data-skips.js` — the 18 AI skips and their personalities
-- `game/src/data-rinks.js` — the 12 rinks and their ice
-- `game/src/data-shots.js` — the 6 shot calls, match shape
-- `game/src/physics.js` — L-sheet geometry, friction, curl, bank carve, collisions
-- `game/src/match.js` — ends, hammer, traditional scoring
-- `game/src/ai-skip.js` — NEXT/THEN planning and simulated shot search
-- `game/src/render-sheet.js` / `render-hud.js` / `render-screens.js` — drawing
-- `game/src/demo-states.js` — deterministic screenshot states
-- `game/src/audio.js` — synthesized sound, no audio files
-- `game/src/main.js` — loop, input, state machine
+- `game/` — static files, plain canvas 2D, one job per source file in
+  `game/src/` (data tables, physics, match rules, AI planner, renderers,
+  audio synth, demo states, main loop)
+- `screenshots/` — the four entry screenshots, cover first
+- `main.ts` — make.fun hand-in: copies `game/` + `screenshots/` to `/output`
+  and writes `dossier.json` via `vendor/makefun-game.ts`
+  (`MAKEFUN_OUTPUT_DIR=out node main.ts` locally)
+- `serve.ts` — tiny static server for local play
 
 MIT licensed; see `LICENSE`.

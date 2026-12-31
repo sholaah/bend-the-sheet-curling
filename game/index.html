@@ -3,14 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bend the Sheet — curling on an L-shaped sheet</title>
+<title>Bend the Sheet — 90° Curling</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
-  <canvas id="game" width="1600" height="1000"></canvas>
-  <p class="hint">Mouse aim · 1–6 shot calls · W/S weight · A/D spin · SPACE throw &amp; sweep · H help</p>
+<main id="stage">
+  <canvas id="game" width="1280" height="800"></canvas>
 </main>
-<script type="module" src="src/main.js"></script>
+<script src="src/data-skips.js"></script>
+<script src="src/data-rinks.js"></script>
+<script src="src/data-shots.js"></script>
+<script src="src/physics-stone.js"></script>
+<script src="src/match-rules.js"></script>
+<script src="src/ai-skip-plan.js"></script>
+<script src="src/audio-synth.js"></script>
+<script src="src/render-sheet.js"></script>
+<script src="src/render-actors.js"></script>
+<script src="src/render-hud.js"></script>
+<script src="src/render-screens.js"></script>
+<script src="src/demo-states.js"></script>
+<script src="src/main.js"></script>
 </body>
 </html>

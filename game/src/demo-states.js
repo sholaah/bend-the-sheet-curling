@@ -1,97 +1,86 @@
-// Deterministic demo states for screenshots (?demo=cover|aim|sweep|score). Each is a
-// rich mid-match position rendered immediately, built from the same match structures the
-// real game uses — no special-case drawing.
-import { SKIPS } from './data-skips.js';
-import { RINKS } from './data-rinks.js';
-import { SHEET, makeStone } from './physics.js';
-import { newMatch, YOU, SKIP } from './match.js';
+// demo-states.js — deterministic rich states for screenshots (?demo=cover|aim|
+// sweep|score). Each shows the whole game: L sheet, giant house, both teams,
+// brush trail, end/hammer/score. Paused mid-action, real render code only.
+window.BEND = window.BEND || {};
 
-function placed(team, x, y, handleAngle) {
-  const s = makeStone(team, x, y);
-  s.handleAngle = handleAngle;
-  s.touched = true;
-  return s;
-}
-function baseMatch() {
-  const m = newMatch(SKIPS[0], RINKS[0], 20261228);
-  m.end = 7; m.score = [5, 4]; m.hammer = YOU;
-  m.endScores = [
-    { end: 1, team: YOU, points: 2 }, { end: 2, team: SKIP, points: 1 },
-    { end: 3, team: YOU, points: 1 }, { end: 4, team: SKIP, points: 3 },
-    { end: 5, team: -1, points: 0 }, { end: 6, team: YOU, points: 2 },
-  ];
-  m.intent = { next: 'TAKEOUT YOUR SHOT STONE', then: 'GUARD THE FOUR-FOOT' };
-  return m;
-}
-function houseStones(m) {
-  m.stones = [
-    placed(SKIP, 1226, 384, 0.4),   // yellow sitting shot, on the button's shoulder
-    placed(YOU, 1172, 338, 1.9),    // red counting second
-    placed(YOU, 1272, 438, 2.8),    // red counting third
-    placed(SKIP, 1128, 292, 1.1),   // yellow on the twelve-foot
-    placed(SKIP, 952, 336, 0.2),    // yellow guard in front of the house
-    placed(YOU, 884, 474, 2.2),     // red guard, lower lane
-    placed(YOU, 1338, 318, 1.4),    // red back of the house
-  ];
-  return m;
-}
-// Brush trail along the delivery lane and around the bend arc to the moving stone.
-function bendTrail(endAngleDeg) {
-  const trail = [];
-  for (let y = 860; y >= 660; y -= 34) trail.push({ x: SHEET.hack.x, y });
-  for (let deg = 182; deg <= endAngleDeg; deg += 5) {
-    const a = deg * Math.PI / 180;
-    trail.push({ x: SHEET.bendCentre.x + Math.cos(a) * SHEET.bendRadius,
-                 y: SHEET.bendCentre.y + Math.sin(a) * SHEET.bendRadius });
+BEND.demoTrail = function (endX, endY) {
+  var S = BEND.SHEET, trail = [];
+  for (var a = 196; a <= 268; a += 4) {
+    var rad = a * Math.PI / 180;
+    trail.push({ x: S.bend.cx + Math.cos(rad) * S.bend.r, y: S.bend.cy + Math.sin(rad) * S.bend.r });
+  }
+  var last = trail[trail.length - 1];
+  for (var t = 0.15; t <= 1.001; t += 0.15) {
+    trail.push({ x: last.x + (endX - last.x) * t, y: last.y + (endY - last.y) * t });
   }
   return trail;
-}
+};
+BEND.demoStone = function (team, x, y, vx, vy, spin) {
+  var s = BEND.makeStone(team, x, y);
+  s.vx = vx || 0; s.vy = vy || 0; s.spin = spin || 0;
+  s.crossedHog = x > BEND.SHEET.hogX;
+  s.hitStone = true;
+  return s;
+};
 
-export function demoState(name) {
+BEND.setupDemo = function (G, name) {
+  G.demo = name;
+  G.skipIdx = 0; G.skip = BEND.SKIPS[0];       // Mara Voss
+  G.rinkIdx = 0; G.rink = BEND.RINKS[0];      // Camberdome, Lillehammer
+  G.background = BEND.renderBackground(G.rink);
+  var m = G.match;
+  m.end = 7; m.score = { you: 5, ai: 4 }; m.hammer = 'you';
+  m.thrown = { you: 3, ai: 4 };
+  G.plan = { next: 'TAKEOUT your shot rock', then: 'roll to the wing · steal the end' };
+  G.shotIdx = 0; G.weight = 0.36; G.spin = 0.30; G.sweepPower = 0;
+  G.banner = null; G.particles = [];
+  var houseStones = [
+    BEND.demoStone('you', 946, 290),           // shot rock, near the button
+    BEND.demoStone('ai', 1046, 380),
+    BEND.demoStone('you', 918, 366),
+    BEND.demoStone('ai', 1058, 256),
+    BEND.demoStone('ai', 766, 228),            // guard at the bend exit
+    BEND.demoStone('you', 806, 426),
+  ];
   if (name === 'cover') {
-    const m = houseStones(baseMatch());
-    m.thrown = [5, 6]; m.phase = 'sliding'; m.callId = 'takeout';
-    m.weight = 74; m.spin = 1; m.sweep = 1;
-    m.message = 'Riding the bend at takeout weight — sweep to bend the line!';
-    const a = 228 * Math.PI / 180;
-    const stone = placed(YOU,
-      SHEET.bendCentre.x + Math.cos(a) * SHEET.bendRadius,
-      SHEET.bendCentre.y + Math.sin(a) * SHEET.bendRadius, 0.9);
-    stone.vx = 268; stone.vy = -268; stone.spin = 1; stone.moving = true;
-    stone.trail = bendTrail(228);
-    m.stones.push(stone); m.delivered = stone;
-    return m;
-  }
-  if (name === 'aim') {
-    const m = houseStones(baseMatch());
-    m.end = 3; m.score = [2, 2]; m.thrown = [3, 4]; m.phase = 'aim';
-    m.endScores = m.endScores.slice(0, 2);
-    m.callId = 'draw'; m.weight = 52; m.spin = 1; m.aimDeg = 0;
-    m.message = 'Draw called: guide line rides the bend into the house.';
-    return m;
-  }
-  if (name === 'sweep') {
-    const m = houseStones(baseMatch());
-    m.end = 8; m.score = [6, 5]; m.hammer = SKIP; m.thrown = [6, 5];
-    m.phase = 'sliding'; m.callId = 'takeout'; m.weight = 76; m.spin = 2; m.sweep = 1;
-    m.message = 'Sweeping bends the line onto her shot stone!';
-    const stone = placed(YOU, 1058, 352, 0.7);
-    stone.vx = 330; stone.vy = 26; stone.spin = 3; stone.moving = true;
-    stone.trail = [];
-    for (let i = 0; i <= 12; i++) {
-      const t = i / 12;
-      stone.trail.push({ x: 700 + t * 358, y: 300 + Math.sin(t * 2.4) * 26 + t * 52 });
+    var slider = BEND.demoStone('you', 648, 282, 330, 38, 0.3);
+    m.stones = houseStones.concat([slider]);
+    G.movingStone = slider;
+    G.trail = BEND.demoTrail(648, 282);
+    G.guidePath = [{ x: 648, y: 282 }, { x: 750, y: 294 }, { x: 850, y: 302 }, { x: 938, y: 308 }];
+    G.sweepPower = 0.85; G.mode = 'slide';
+  } else if (name === 'aim') {
+    m.stones = houseStones;
+    G.mode = 'aim'; G.aimAngle = -0.045;
+  } else if (name === 'sweep') {
+    var hard = BEND.demoStone('you', 796, 340, 300, 12, 0.35);
+    m.stones = houseStones.concat([hard]);
+    G.movingStone = hard;
+    G.trail = BEND.demoTrail(796, 340);
+    G.guidePath = [{ x: 796, y: 340 }, { x: 880, y: 330 }, { x: 946, y: 318 }];
+    G.sweepPower = 1; G.mode = 'slide';
+    G.banner = 'HARD! HARD! SWEEP!';
+    G.bannerColor = '#3ee08a';
+    var rnd = BEND.seeded(99);
+    for (var i = 0; i < 70; i++) {
+      G.particles.push({ x: 730 + rnd() * 130, y: 284 + rnd() * 110,
+                         vx: 0, vy: 0, r: 1.5 + rnd() * 3, life: 0.35 + rnd() * 0.6 });
     }
-    m.stones.push(stone); m.delivered = stone;
-    return m;
+  } else if (name === 'score') {
+    m.thrown = { you: 8, ai: 8 };
+    m.score = { you: 7, ai: 4 }; m.hammer = 'ai';
+    m.stones = [
+      BEND.demoStone('you', 946, 290),
+      BEND.demoStone('you', 918, 366),
+      BEND.demoStone('ai', 1046, 380),
+      BEND.demoStone('ai', 1058, 256),
+      BEND.demoStone('you', 806, 426),
+      BEND.demoStone('ai', 766, 228),
+    ];
+    G.counting = [m.stones[0], m.stones[1]];
+    G.banner = 'END 7: YOU SCORE 2';
+    G.bannerColor = '#ffd94d';
+    G.mode = 'endScore';
+    G.plan = { next: 'DRAW to the button', then: 'guard the bend exit · hammer in hand' };
   }
-  if (name === 'score') {
-    const m = houseStones(baseMatch());
-    m.thrown = [8, 8]; m.phase = 'end-recap'; m.sweep = 0;
-    m.score = [7, 4]; m.hammer = SKIP;
-    m.endScores = [...m.endScores, { end: 7, team: YOU, points: 2 }];
-    m.lastEnd = { team: YOU, points: 2, counting: [] };
-    return m;
-  }
-  return null;
-}
+};

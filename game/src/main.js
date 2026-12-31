@@ -1,280 +1,292 @@
-// BEND THE SHEET — game loop and state machine. Title/select, aiming with a simulated
-// guide line, delivery, sweeping, AI turns, end scoring and match result.
-import { SKIPS } from './data-skips.js';
-import { RINKS } from './data-rinks.js';
-import { SHOT_CALLS } from './data-shots.js';
-import { SHEET, makeStone, stepStones, judgeRestingStones, simulateDelivery, weightToPower, stoneSpeed } from './physics.js';
-import { newMatch, teamToThrow, endComplete, closeEnd, startNextEnd, shotStone, countingStones, YOU, SKIP } from './match.js';
-import { planAiShot, chooseAiDelivery } from './ai-skip.js';
-import { drawArena, drawSheet, drawStone, drawBrushTrail, drawSweepers, drawAimPath, TEAM_COLOURS } from './render-sheet.js';
-import { drawBanner, drawFooter, drawScorePanel, drawShotControls } from './render-hud.js';
-import { drawTitle, drawEndRecap, drawMatchResult, drawHelp, drawPaused } from './render-screens.js';
-import { demoState } from './demo-states.js';
-import { makeRng } from './rng.js';
-import { initAudio, setSlideAudio, clack, boardThud, toggleMute } from './audio.js';
+// main.js — game state, input and the match loop: title pickers, aim with the
+// mouse, W/S weight, A/D spin, SPACE throw then hold/wiggle to sweep, the AI
+// skip announcing NEXT/THEN before it throws, ends, hammer and extra ends.
+window.BEND = window.BEND || {};
 
-const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-const params = new URLSearchParams(location.search);
-const demoName = params.get('demo');
+var G = {
+  mode: 'title', demo: null, time: 0, paused: false, help: false,
+  match: BEND.newMatch(), skipIdx: 0, rinkIdx: 0,
+  skip: BEND.SKIPS[0], rink: BEND.RINKS[0], background: null,
+  shotIdx: 0, weight: 0.36, spin: 0.30, aimAngle: -0.045,
+  sweepPower: 0, movingStone: null, trail: [], guidePath: null,
+  plan: null, banner: null, bannerColor: null, counting: [],
+  particles: [], keys: {}, mouse: { x: 640, y: 300, wiggle: 0 },
+  aiTimer: 0, aiDelivery: null, settleTimer: 0, endTimer: 0,
+  guideCache: '', bannerTimer: 0,
+};
 
-let screen = 'title';               // title | match
-let sel = { skip: 0, rink: 0 };
-let m = demoState('cover');         // backdrop / demo / live match
-let rng = makeRng(20261228);
-let help = false, paused = false;
-let aiTimer = 0, aiDelivery = null;
-let keys = new Set(), mouse = { x: 360, y: 400, down: false, wiggle: 0, lastX: 0, lastY: 0 };
-let previewCache = { key: '', path: [], ghost: null };
-let time = 0, lastTs = 0;
-
-if (demoName) {
-  document.body.classList.add('demo');
-  const demo = demoState(demoName);
-  if (demo) { m = demo; screen = 'match'; }
+function setBanner(text, color, seconds) {
+  G.banner = text; G.bannerColor = color || '#ffd94d';
+  G.bannerTimer = seconds || 2.4;
 }
-
+function applyShotPreset(i) {
+  G.shotIdx = i;
+  G.weight = BEND.SHOTS[i].weight;
+  G.spin = BEND.SHOTS[i].spin;
+}
+function refreshRink() {
+  G.rink = BEND.RINKS[G.rinkIdx];
+  G.background = BEND.renderBackground(G.rink);
+}
 function startMatch() {
-  m = newMatch(SKIPS[sel.skip], RINKS[sel.rink], 20261228 + sel.skip * 131 + sel.rink * 17);
-  rng = makeRng(m.seed);
-  screen = 'match';
-  m.message = `First end: ${m.skip.name} leads off, you hold the hammer.`;
+  G.match = BEND.newMatch();
+  G.counting = []; G.trail = []; G.movingStone = null;
+  applyShotPreset(0);
+  setBanner(BEND.endLabel(G.match) + ' — ' + (G.match.hammer === 'you' ? 'YOU HAVE HAMMER' : G.skip.name.toUpperCase() + ' HAS HAMMER'), '#ffd94d', 2.2);
   beginTurn();
 }
-
-// Where the current shot call wants the stone to finish (aim-assist target).
-function callTarget(callId) {
-  const opp = countingStones(m.stones).filter(s => s.team === SKIP);
-  const ownGuard = m.stones.filter(s => !s.out && s.team === YOU && s.x > 780 && s.x < 1080)
-    .sort((a, b) => b.x - a.x)[0];
-  switch (callId) {
-    case 'guard': return { x: 950, y: SHEET.house.y - 6 };
-    case 'takeout': case 'hitroll': return opp[0] ? { x: opp[0].x, y: opp[0].y } : { ...SHEET.house };
-    case 'freeze': return opp[0] ? { x: opp[0].x - 52, y: opp[0].y } : { ...SHEET.house };
-    case 'raise': return ownGuard ? { x: ownGuard.x, y: ownGuard.y } : { ...SHEET.house };
-    default: return { ...SHEET.house };
-  }
-}
-// Picking a call sets suggested weight/spin and searches for the aim line that the
-// simulation says finishes nearest the call's target. The player can override all of it.
-function applyCall(callId) {
-  const call = SHOT_CALLS.find(c => c.id === callId);
-  m.callId = callId; m.weight = call.weight; m.spin = call.spin;
-  const target = callTarget(callId);
-  let best = null;
-  for (let angle = -9; angle <= 9; angle += 1.5) {
-    const sim = simulateDelivery(m.stones, YOU, angle, weightToPower(m.weight), m.spin, 0.35, m.rink);
-    const cost = sim.shot.out ? 1500 : Math.hypot(sim.shot.x - target.x, sim.shot.y - target.y);
-    if (!best || cost < best.cost) best = { angle, cost };
-  }
-  m.aimDeg = best.angle;
-  previewCache.key = '';
-}
-
 function beginTurn() {
-  previewCache.key = '';
-  if (endComplete(m)) { closeEnd(m); setSlideAudio(0, 0); return; }
-  const team = teamToThrow(m);
-  if (team === SKIP) {
-    m.phase = 'ai-thinking'; aiTimer = 1.15; aiDelivery = null;
-    m.message = `${m.skip.name} is reading the bend…`;
+  var m = G.match;
+  G.trail = []; G.movingStone = null; G.sweepPower = 0; G.counting = [];
+  if (BEND.endComplete(m)) { beginEndScore(); return; }
+  G.plan = BEND.planNextThen(m, G.skip);
+  if (BEND.turnTeam(m) === 'ai') {
+    G.mode = 'aiThink';
+    G.aiTimer = 1.15;
+    G.aiDelivery = BEND.chooseAiDelivery(m, G.rink, G.skip);
   } else {
-    m.phase = 'aim';
-    if (!m.aiPlan) planAiShot(m, rng);
-    applyCall(m.callId);
-    m.message = m.thrown[YOU] === 7 && m.hammer === YOU
-      ? 'Last stone of the end — the hammer is yours. Make it count.'
-      : 'Your stone: aim, weight, spin — then ride the bend.';
+    G.mode = 'aim';
+    G.guideCache = '';
   }
 }
-
-function throwStone(team, angleDeg, weight, spin) {
-  const stone = makeStone(team, SHEET.hack.x, SHEET.hack.y);
-  const rad = angleDeg * Math.PI / 180;
-  const power = weightToPower(weight);
-  stone.vx = Math.sin(rad) * power;
-  stone.vy = -Math.cos(rad) * power;
-  stone.spin = spin; stone.moving = true; stone.handleAngle = 0.6;
-  m.stones.push(stone);
-  m.delivered = stone;
-  m.thrown[team] += 1;
-  m.phase = 'sliding';
-  m.sweep = 0;
+function beginEndScore() {
+  var result = BEND.scoreEnd(G.match.stones);
+  G.counting = result.counting;
+  G.mode = 'endScore';
+  G.endTimer = 2.8;
+  if (!result.team) setBanner(BEND.endLabel(G.match) + ': BLANK END — HAMMER STAYS', '#8fd0ff', 2.8);
+  else if (result.team === 'you') { setBanner(BEND.endLabel(G.match) + ': YOU SCORE ' + result.points, '#3ee08a', 2.8); BEND.Audio.crowd(result.points >= 3); }
+  else { setBanner(BEND.endLabel(G.match) + ': ' + G.skip.name.toUpperCase() + ' SCORES ' + result.points, '#ff5a4d', 2.8); BEND.Audio.crowd(false); }
 }
-
-function finishStone() {
-  judgeRestingStones(m.stones, m.delivered);
-  setSlideAudio(0, 0);
-  const shot = shotStone(m.stones);
-  const counting = countingStones(m.stones);
-  if (m.delivered.out) m.message = 'That one comes off — hog line / back line.';
-  else if (shot) {
-    const who = shot.team === YOU ? 'You sit shot stone' : `${m.skip.name.split(' ')[0]} sits shot stone`;
-    m.message = `${who} (${counting.length} counting).`;
-  } else m.message = 'Nothing counting yet — the house is open.';
-  m.delivered = null; m.sweep = 0; m.aiPlan = null;
-  beginTurn();
+function throwStone(team, angle, weight, spin) {
+  var stone = BEND.makeStone(team, BEND.SHEET.hack.x, BEND.SHEET.hack.y);
+  var v = BEND.deliveryVelocity(angle, weight);
+  stone.vx = v.vx; stone.vy = v.vy; stone.spin = spin;
+  G.match.stones.push(stone);
+  G.match.thrown[team] += 1;
+  G.movingStone = stone;
+  G.trail = [{ x: stone.x, y: stone.y }];
+  G.guidePath = null;
+  G.mode = 'slide';
+  BEND.Audio.ensure(); BEND.Audio.release();
+}
+function settleDelivery() {
+  var removed = BEND.applyLineRemovals(G.match.stones);
+  if (removed.length) {
+    var back = removed.some(function (s) { return s.x > BEND.SHEET.backX; });
+    setBanner(back ? 'PAST THE BACK LINE — PULLED' : 'SHORT OF THE HOG LINE — PULLED', '#ff9d2e', 1.8);
+  }
+  G.movingStone = null;
+  G.sweepPower = 0;
+  BEND.Audio.setRumble(0); BEND.Audio.setBrush(0);
+  G.mode = 'settle';
+  G.settleTimer = 0.75;
+}
+function spawnSpray(x, y, n, spread) {
+  for (var i = 0; i < n; i++) {
+    var a = Math.random() * 6.28, sp = 30 + Math.random() * spread;
+    G.particles.push({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+                       r: 1.4 + Math.random() * 2.6, life: 0.5 + Math.random() * 0.5 });
+  }
 }
 
 function update(dt) {
-  time += dt;
-  if (demoName || paused || help || screen !== 'match') return;
-  if (m.phase === 'ai-thinking') {
-    aiTimer -= dt;
-    if (aiTimer <= 0 && !aiDelivery) {
-      const plan = m.aiPlan || planAiShot(m, rng);
-      aiDelivery = chooseAiDelivery(m, plan, rng);
-      m.aiPlan = null;
-      throwStone(SKIP, aiDelivery.angleDeg, aiDelivery.weight, aiDelivery.spin);
-      m.message = `${m.skip.name}: ${plan.next.toLowerCase()}.`;
+  G.time += dt;
+  if (G.bannerTimer > 0) { G.bannerTimer -= dt; if (G.bannerTimer <= 0 && !G.demo) G.banner = null; }
+  G.particles = G.particles.filter(function (p) {
+    p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt * 1.4;
+    return p.life > 0;
+  });
+  if (G.demo || G.paused || G.help) return;
+  if (G.mode === 'aim') {
+    if (G.keys['w']) G.weight = Math.min(1, G.weight + dt * 0.45);
+    if (G.keys['s']) G.weight = Math.max(0.05, G.weight - dt * 0.45);
+    if (G.keys['a']) G.spin = Math.max(-1, G.spin - dt * 1.6);
+    if (G.keys['d']) G.spin = Math.min(1, G.spin + dt * 1.6);
+  } else if (G.mode === 'aiThink') {
+    G.aiTimer -= dt;
+    if (G.aiTimer <= 0) {
+      var d = G.aiDelivery;
+      G.sweepPower = d.sweep;
+      throwStone('ai', d.angle, d.weight, d.spin);
     }
-    return;
-  }
-  if (m.phase !== 'sliding') { setSlideAudio(0, 0); return; }
-  // Sweeping: hold SPACE / mouse, or wiggle the mouse. AI sweeps at its discipline.
-  if (m.delivered && m.delivered.team === SKIP && aiDelivery) {
-    m.sweep = aiDelivery.sweep;
-  } else {
-    const held = keys.has(' ') || mouse.down;
-    mouse.wiggle = Math.max(0, mouse.wiggle - dt * 2.6);
-    m.sweep = Math.min(1, (held ? 0.85 : 0) + mouse.wiggle);
-  }
-  const events = stepStones(m.stones, m.delivered, m.sweep, m.rink, dt);
-  for (const e of events) {
-    if (e.type === 'clack') clack(e.strength);
-    else boardThud(e.strength);
-  }
-  if (m.delivered) {
-    m.delivered.handleAngle = (m.delivered.handleAngle ?? 0) + m.delivered.spin * dt * 1.7;
-    if (m.sweep > 0.25 && m.delivered.moving) {
-      const trail = m.delivered.trail;
-      const last = trail[trail.length - 1];
-      if (!last || Math.hypot(m.delivered.x - last.x, m.delivered.y - last.y) > 20) {
-        trail.push({ x: m.delivered.x, y: m.delivered.y });
-        if (trail.length > 90) trail.shift();
+  } else if (G.mode === 'slide') {
+    var moving = G.movingStone;
+    if (moving && moving.team === 'you') {
+      var target = (G.keys[' '] ? 0.75 : 0) + Math.min(0.45, G.mouse.wiggle);
+      G.sweepPower += (Math.min(1, target) - G.sweepPower) * Math.min(1, dt * 7);
+    }
+    G.mouse.wiggle = Math.max(0, G.mouse.wiggle - dt * 1.8);
+    var sweepTeam = moving ? moving.team : 'you';
+    var impacts = BEND.stepStones(G.match.stones, G.rink, dt, G.sweepPower, sweepTeam);
+    impacts.forEach(function (im) {
+      if (im.board) BEND.Audio.thud(im.power); else BEND.Audio.clack(im.power);
+      spawnSpray(im.x, im.y, Math.round(4 + im.power * 14), 90);
+    });
+    if (moving && BEND.speedOf(moving) > 25) {
+      var last = G.trail[G.trail.length - 1];
+      if (!last || Math.hypot(moving.x - last.x, moving.y - last.y) > 7) {
+        G.trail.push({ x: moving.x, y: moving.y });
+      }
+      if (G.sweepPower > 0.3) spawnSpray(moving.x, moving.y, 2, 60);
+      BEND.Audio.setRumble(BEND.speedOf(moving) / 2600);
+      BEND.Audio.setBrush(G.sweepPower * 0.13);
+    }
+    if (BEND.allStopped(G.match.stones)) settleDelivery();
+  } else if (G.mode === 'settle') {
+    G.settleTimer -= dt;
+    if (G.settleTimer <= 0) beginTurn();
+  } else if (G.mode === 'endScore') {
+    G.endTimer -= dt;
+    if (G.endTimer <= 0) {
+      BEND.finishEnd(G.match);
+      if (G.match.over) { G.mode = 'over'; BEND.Audio.crowd(G.match.winner === 'you'); }
+      else {
+        setBanner(BEND.endLabel(G.match) + ' — HAMMER: ' +
+          (G.match.hammer === 'you' ? 'YOU' : G.skip.name.toUpperCase()), '#ffd94d', 2.0);
+        beginTurn();
       }
     }
-    setSlideAudio(Math.min(1, stoneSpeed(m.delivered) / 520), m.sweep * (m.delivered.moving ? 1 : 0));
   }
-  if (!m.stones.some(s => s.moving)) finishStone();
 }
 
-function aimPreview() {
-  const key = [m.aimDeg.toFixed(2), m.weight, m.spin, m.stones.length, m.thrown[0], m.thrown[1]].join('|');
-  if (previewCache.key !== key) {
-    const sim = simulateDelivery(m.stones, YOU, m.aimDeg, weightToPower(m.weight), m.spin, 0.35, m.rink);
-    previewCache = { key, path: sim.path, ghost: sim.shot.out ? null : sim.shot };
+function aimGuidePath() {
+  var key = [G.aimAngle, G.weight, G.spin].map(function (v) { return v.toFixed(3); }).join('/');
+  if (key !== G.guideCache) {
+    G.guideCache = key;
+    G.guidePath = BEND.simulateDelivery(G.match.stones, G.rink, 'you',
+      G.aimAngle, G.weight, G.spin, 0).path;
   }
-  return previewCache;
+  return G.guidePath;
 }
 
-function draw() {
-  const rink = screen === 'title' ? RINKS[sel.rink] : m.rink;
-  drawArena(ctx, rink, 1600, 1000);
-  drawSheet(ctx, rink);
-  // Brush trail under the stones, then stones, then sweepers.
-  if (m.delivered && m.delivered.trail.length > 1) {
-    drawBrushTrail(ctx, m.delivered.trail, TEAM_COLOURS[m.delivered.team].light);
-  }
-  const shot = shotStone(m.stones);
-  for (const s of m.stones) {
-    if (s.out) continue;
-    drawStone(ctx, s, s === shot && screen === 'match' ? { ring: '#ffffff' } : {});
-  }
-  if (screen === 'match' && m.phase === 'aim') {
-    const preview = aimPreview();
-    drawAimPath(ctx, preview.path, TEAM_COLOURS[YOU].stone);
-    if (preview.ghost) drawStone(ctx, { ...preview.ghost, team: YOU }, { ghost: true, ring: TEAM_COLOURS[YOU].stone });
-    drawStone(ctx, { team: YOU, x: SHEET.hack.x, y: SHEET.hack.y, handleAngle: 0.6 }, { ring: TEAM_COLOURS[YOU].light });
-  }
-  if (m.delivered && m.delivered.moving) {
-    drawSweepers(ctx, m.delivered, m.delivered.team, Math.max(m.sweep, demoName ? 1 : 0), demoName ? 1.3 : time);
-  }
-  drawBanner(ctx, rink);
-  if (screen === 'match') {
-    drawShotControls(ctx, m);
-    drawScorePanel(ctx, m);
-    if (m.phase === 'end-recap') drawEndRecap(ctx, m);
-    if (m.phase === 'match-over') drawMatchResult(ctx, m);
+function render(ctx) {
+  BEND.uiRects = [];
+  ctx.drawImage(G.background, 0, 0);
+  var m = G.match;
+  if (G.mode !== 'title') {
+    BEND.drawBrushTrail(ctx, G.trail);
+    if (G.mode === 'aim') BEND.drawGuide(ctx, aimGuidePath(), 'you', G.time);
+    else if (G.guidePath) BEND.drawGuide(ctx, G.guidePath, 'you', G.time);
+    var shot = BEND.shotRock(m.stones);
+    m.stones.forEach(function (s) {
+      if (s.dead) return;
+      BEND.drawStone(ctx, s, {
+        shot: shot && shot.stone === s && G.mode !== 'slide',
+        counting: G.counting.indexOf(s) >= 0,
+        time: G.time,
+      });
+    });
+    if (G.mode === 'aim') {
+      var ready = BEND.makeStone('you', BEND.SHEET.hack.x, BEND.SHEET.hack.y);
+      ready.spin = G.spin;
+      BEND.drawStone(ctx, ready, { time: G.time });
+    }
+    if (G.movingStone && !G.movingStone.dead && BEND.speedOf(G.movingStone) > 18) {
+      BEND.drawSweepPair(ctx, G.movingStone, G.time, Math.max(0.25, G.sweepPower));
+    }
+    BEND.drawSpray(ctx, G.particles);
+    BEND.drawPlanPill(ctx, G);
+    BEND.drawTopBar(ctx, G);
+    BEND.drawBottomBar(ctx, G);
+    BEND.drawBanner(ctx, G);
+    if (G.mode === 'over') BEND.drawMatchOver(ctx, G);
   } else {
-    drawTitle(ctx, sel, rink, time);
+    // Title: house and stones stay visible beside the panel.
+    m.stones.forEach(function (s) { BEND.drawStone(ctx, s, { time: G.time }); });
+    BEND.drawTitle(ctx, G);
   }
-  drawFooter(ctx, rink);
-  if (help) drawHelp(ctx, rink);
-  if (paused) drawPaused(ctx, rink);
+  if (G.help) BEND.drawHelp(ctx);
+  if (G.paused) BEND.drawPaused(ctx);
 }
 
-function frame(ts) {
-  const dt = Math.min(0.05, lastTs ? (ts - lastTs) / 1000 : 0.016);
-  lastTs = ts;
-  update(dt);
-  draw();
+function handleUiClick(id) {
+  BEND.Audio.ensure();
+  if (id === 'skipPrev') { G.skipIdx = (G.skipIdx + BEND.SKIPS.length - 1) % BEND.SKIPS.length; G.skip = BEND.SKIPS[G.skipIdx]; }
+  else if (id === 'skipNext') { G.skipIdx = (G.skipIdx + 1) % BEND.SKIPS.length; G.skip = BEND.SKIPS[G.skipIdx]; }
+  else if (id === 'rinkPrev') { G.rinkIdx = (G.rinkIdx + BEND.RINKS.length - 1) % BEND.RINKS.length; refreshRink(); }
+  else if (id === 'rinkNext') { G.rinkIdx = (G.rinkIdx + 1) % BEND.RINKS.length; refreshRink(); }
+  else if (id === 'start' || id === 'again') startMatch();
+  else if (id.indexOf('shot') === 0) applyShotPreset(Number(id.slice(4)));
+}
+
+function initGame() {
+  var canvas = document.getElementById('game');
+  var ctx = canvas.getContext('2d');
+  refreshRink();
+  // Decorative house stones behind the title panel.
+  G.match.stones = [
+    BEND.demoStone('you', 946, 290), BEND.demoStone('ai', 1046, 380),
+    BEND.demoStone('you', 918, 366), BEND.demoStone('ai', 766, 228),
+  ];
+  var demo = new URLSearchParams(window.location.search).get('demo');
+  if (demo) BEND.setupDemo(G, demo);
+
+  function toGame(e) {
+    var rect = canvas.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) * 1280 / rect.width,
+             y: (e.clientY - rect.top) * 800 / rect.height };
+  }
+  canvas.addEventListener('mousemove', function (e) {
+    var p = toGame(e);
+    G.mouse.wiggle = Math.min(0.6, G.mouse.wiggle + Math.abs(p.x - G.mouse.x) / 900);
+    G.mouse.x = p.x; G.mouse.y = p.y;
+    if (G.mode === 'aim' && !G.demo) {
+      var hack = BEND.SHEET.hack;
+      G.aimAngle = Math.max(-0.35, Math.min(0.35, Math.atan2(p.x - hack.x, hack.y - p.y)));
+    }
+  });
+  canvas.addEventListener('mousedown', function (e) {
+    var p = toGame(e);
+    BEND.Audio.ensure();
+    for (var i = 0; i < BEND.uiRects.length; i++) {
+      var r = BEND.uiRects[i];
+      if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
+        handleUiClick(r.id); return;
+      }
+    }
+    if (G.mode === 'aim' && !G.demo && p.y < 714) {
+      throwStone('you', G.aimAngle, G.weight, G.spin);
+    }
+  });
+  window.addEventListener('keydown', function (e) {
+    var key = e.key.toLowerCase();
+    G.keys[key] = true;
+    if (key === ' ') e.preventDefault();
+    BEND.Audio.ensure();
+    if (key === 'h') G.help = !G.help;
+    else if (key === 'p') G.paused = !G.paused;
+    else if (key === 'm') BEND.Audio.toggleMute();
+    else if (key >= '1' && key <= '8' && G.mode === 'aim') applyShotPreset(Number(key) - 1);
+    else if (key === 'enter' && G.mode === 'title') startMatch();
+    else if (key === ' ' && G.mode === 'aim' && !G.demo && !e.repeat) {
+      throwStone('you', G.aimAngle, G.weight, G.spin);
+    }
+  });
+  window.addEventListener('keyup', function (e) { G.keys[e.key.toLowerCase()] = false; });
+
+  var last = performance.now();
+  function frame(now) {
+    var dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+    render(ctx);
+    requestAnimationFrame(frame);
+  }
   requestAnimationFrame(frame);
+  // Debug/playtest hook: lets a headless driver throw and inspect the match.
+  window.__bend = {
+    G: G, BEND: BEND,
+    throwNow: function (angle, weight, spin) {
+      if (G.mode === 'title') startMatch();
+      G.mode = 'aim';
+      throwStone('you', angle == null ? G.aimAngle : angle,
+        weight == null ? G.weight : weight, spin == null ? G.spin : spin);
+    },
+    counts: function () {
+      return { ends: BEND.TOTAL_ENDS, skips: BEND.SKIPS.length,
+               rinks: BEND.RINKS.length, shots: BEND.SHOTS.length };
+    },
+  };
 }
-requestAnimationFrame(frame);
-
-// ---- input ----
-function canvasPos(e) {
-  const r = canvas.getBoundingClientRect();
-  return { x: (e.clientX - r.left) * 1600 / r.width, y: (e.clientY - r.top) * 1000 / r.height };
-}
-canvas.addEventListener('mousemove', e => {
-  const p = canvasPos(e);
-  mouse.wiggle = Math.min(0.7, mouse.wiggle + Math.hypot(p.x - mouse.lastX, p.y - mouse.lastY) / 260);
-  mouse.lastX = p.x; mouse.lastY = p.y; mouse.x = p.x; mouse.y = p.y;
-  if (screen === 'match' && m.phase === 'aim' && p.x > 200 && p.x < 780 && p.y < 880) {
-    const deg = Math.atan2(p.x - SHEET.hack.x, SHEET.hack.y - p.y) * 180 / Math.PI;
-    m.aimDeg = Math.max(-14, Math.min(14, deg));
-  }
-});
-canvas.addEventListener('mousedown', e => {
-  initAudio();
-  const p = canvasPos(e);
-  mouse.down = true;
-  if (screen === 'title') { startMatch(); return; }
-  if (m.phase === 'end-recap' || m.phase === 'match-over') { advance(); return; }
-  if (m.phase !== 'aim') return;
-  if (p.x < 200 && p.y > 200 && p.y < 530) {          // shot-call hotbar
-    const i = Math.floor((p.y - 208) / 52);
-    if (SHOT_CALLS[i]) applyCall(SHOT_CALLS[i].id);
-    return;
-  }
-  if (p.x > 540 && p.y > 560) return;                  // score panel: not a throw
-  throwStone(YOU, m.aimDeg, m.weight, m.spin);
-});
-window.addEventListener('mouseup', () => { mouse.down = false; });
-
-function advance() {
-  if (m.phase === 'end-recap') { startNextEnd(m); beginTurn(); }
-  else if (m.phase === 'match-over') { screen = 'title'; m = demoState('cover'); }
-}
-
-window.addEventListener('keydown', e => {
-  const key = e.key;
-  if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) e.preventDefault();
-  initAudio();
-  if (key === 'h' || key === 'H' || key === 'Escape') { help = key === 'Escape' ? false : !help; return; }
-  if (key === 'm' || key === 'M') { toggleMute(); return; }
-  if (key === 'p' || key === 'P') { paused = !paused; return; }
-  if (screen === 'title') {
-    if (key === 'ArrowUp') sel.skip = (sel.skip + SKIPS.length - 1) % SKIPS.length;
-    if (key === 'ArrowDown') sel.skip = (sel.skip + 1) % SKIPS.length;
-    if (key === 'ArrowLeft') sel.rink = (sel.rink + RINKS.length - 1) % RINKS.length;
-    if (key === 'ArrowRight') sel.rink = (sel.rink + 1) % RINKS.length;
-    if (key === 'Enter' || key === ' ') startMatch();
-    return;
-  }
-  if (key === 'r' || key === 'R') { startMatch(); return; }
-  if (key === 'Enter' && (m.phase === 'end-recap' || m.phase === 'match-over')) { advance(); return; }
-  if (m.phase === 'aim') {
-    const call = SHOT_CALLS.find(c => c.key === key);
-    if (call) { applyCall(call.id); return; }
-    if (key === 'w' || key === 'W' || key === 'ArrowUp') m.weight = Math.min(100, m.weight + 1);
-    if (key === 's' || key === 'S' || key === 'ArrowDown') m.weight = Math.max(20, m.weight - 1);
-    if (key === 'a' || key === 'A' || key === 'ArrowLeft') m.spin = Math.max(-3, m.spin - 1);
-    if (key === 'd' || key === 'D' || key === 'ArrowRight') m.spin = Math.min(3, m.spin + 1);
-    if (key === ' ' && !keys.has(' ')) throwStone(YOU, m.aimDeg, m.weight, m.spin);
-  }
-  keys.add(key);
-});
-window.addEventListener('keyup', e => keys.delete(e.key));
+document.addEventListener('DOMContentLoaded', initGame);
