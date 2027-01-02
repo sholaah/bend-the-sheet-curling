@@ -1,0 +1,28 @@
+/* BEND THE SHEET — page shell. The game itself is one 1280x720 canvas. */
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #05070d;
+  color: #e8eef7;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  min-height: 100vh;
+}
+#stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 8px;
+}
+canvas#game {
+  width: min(100%, calc((100vh - 16px) * 16 / 9));
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: #0a0f1c;
+  border: 1px solid #22304d;
+  border-radius: 10px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.75), 0 0 0 4px rgba(20, 32, 56, 0.55);
+  cursor: crosshair;
+  touch-action: none;
+}
